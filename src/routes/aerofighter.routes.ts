@@ -1,0 +1,11 @@
+import { Router } from 'express';
+import * as aero from '../controllers/aerofighter.controller.js';
+import { requireAuth } from '../middleware/auth.middleware.js';
+import { signInLimit } from '../middleware/rateLimit.middleware.js';
+
+export const aerofighterRoutes = Router();
+
+aerofighterRoutes.post('/aerofighter/auth', signInLimit, aero.phoneAuth);
+aerofighterRoutes.get('/aerofighter/profile', requireAuth, aero.getProfile);
+aerofighterRoutes.post('/aerofighter/progress', requireAuth, aero.recordProgress);
+aerofighterRoutes.get('/aerofighter/leaderboard', aero.getLeaderboard);

@@ -13,6 +13,7 @@ import { trendingRoutes } from './trending.routes.js';
 import { activityRoutes } from './activity.routes.js';
 import { adminRoutes } from './admin.routes.js';
 import { bannerRoutes } from './banner.routes.js';
+import { aerofighterRoutes } from './aerofighter.routes.js';
 
 export const routes = Router();
 
@@ -32,3 +33,4 @@ routes.use(activityRoutes);
 routes.use(contactsRoutes);
 routes.use(adminRoutes);
 routes.use(bannerRoutes);
+routes.use(aerofighterRoutes);

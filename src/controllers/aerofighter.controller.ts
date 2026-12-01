@@ -13,6 +13,20 @@ const PLANE_UNLOCKS: Record<string, number> = {
   bomber: 3,
   stealth: 5,
   gunship: 7,
+  striker: 9,
+  phantom: 11,
+  valkyrie: 14,
+};
+
+const PLANE_COIN_COSTS: Record<string, number> = {
+  fighter: 0,
+  interceptor: 200,
+  bomber: 350,
+  stealth: 600,
+  gunship: 900,
+  striker: 1250,
+  phantom: 1750,
+  valkyrie: 2500,
 };
 
 function unlockedForLevel(level: number): string[] {
@@ -30,12 +44,17 @@ const authBody = z.object({
 
 const progressBody = z.object({
   xpEarned: z.number().int().min(0).max(50000).default(0),
+  coinsEarned: z.number().int().min(0).max(5000).default(0),
   kills: z.number().int().min(0).max(500).default(0),
   deaths: z.number().int().min(0).max(500).default(0),
   won: z.boolean().default(false),
   score: z.number().int().min(0).max(1000000).default(0),
   medals: z.array(z.string().trim().min(1).max(32)).max(20).default([]),
   callsign: z.string().trim().min(1).max(24).optional(),
+});
+
+const buyPlaneBody = z.object({
+  plane: z.string().trim().min(1).max(32),
 });
 
 function normalizePhone(raw: string): string {
@@ -112,6 +131,7 @@ export async function recordProgress(req: Request, res: Response) {
   const d = parsed.data;
   if (d.callsign) profile.callsign = d.callsign;
   profile.xp += d.xpEarned;
+  profile.coins += d.coinsEarned;
   profile.level = levelForXp(profile.xp);
   profile.kills += d.kills;
   profile.deaths += d.deaths;
@@ -126,6 +146,49 @@ export async function recordProgress(req: Request, res: Response) {
     if (!profile.unlockedPlanes.includes(plane)) profile.unlockedPlanes.push(plane);
   }
 
+  await profile.save();
+  res.json({ profile });
+}
+
+export async function buyPlane(req: Request, res: Response) {
+  const userId = (req as Request & { userId: string }).userId;
+  const parsed = buyPlaneBody.safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, 'Invalid aircraft.');
+
+  const plane = parsed.data.plane.toLowerCase();
+  if (!(plane in PLANE_COIN_COSTS)) {
+    throw new HttpError(400, 'Unknown aircraft.');
+  }
+
+  const user = await User.findById(userId);
+  if (!user) throw new HttpError(404, 'Account not found.');
+
+  let profile = await AeroFighterProfile.findOne({ userId: user._id });
+  if (!profile) {
+    profile = await AeroFighterProfile.create({
+      userId: user._id,
+      callsign: user.name || 'Pilot',
+    });
+  }
+
+  // Sync any level-based unlocks first so the user isn't charged for an already-earned plane.
+  for (const unlocked of unlockedForLevel(profile.level)) {
+    if (!profile.unlockedPlanes.includes(unlocked)) profile.unlockedPlanes.push(unlocked);
+  }
+
+  if (profile.unlockedPlanes.includes(plane)) {
+    await profile.save();
+    res.json({ profile });
+    return;
+  }
+
+  const cost = PLANE_COIN_COSTS[plane];
+  if (profile.coins < cost) {
+    throw new HttpError(400, `Need ${cost} coins to unlock ${plane.toUpperCase()}.`);
+  }
+
+  profile.coins -= cost;
+  profile.unlockedPlanes.push(plane);
   await profile.save();
   res.json({ profile });
 }

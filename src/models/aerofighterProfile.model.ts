@@ -13,6 +13,7 @@ const aerofighterProfileSchema = new Schema(
     highScore: { type: Number, default: 0, min: 0 },
     medals: { type: [String], default: [] },
     unlockedPlanes: { type: [String], default: ['fighter'] },
+    coins: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true },
 );

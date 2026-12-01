@@ -8,6 +8,7 @@ export const aerofighterRoutes = Router();
 aerofighterRoutes.post('/aerofighter/auth', signInLimit, aero.phoneAuth);
 aerofighterRoutes.get('/aerofighter/profile', requireAuth, aero.getProfile);
 aerofighterRoutes.post('/aerofighter/progress', requireAuth, aero.recordProgress);
+aerofighterRoutes.post('/aerofighter/planes/buy', requireAuth, aero.buyPlane);
 aerofighterRoutes.get('/aerofighter/leaderboard', aero.getLeaderboard);
 aerofighterRoutes.get('/aerofighter/peoples', requireAuth, aero.listGlobalPeoples);
 aerofighterRoutes.post('/aerofighter/friends/add', requireAuth, aero.addFriend);

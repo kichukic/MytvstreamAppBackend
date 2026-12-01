@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
+import { Types } from 'mongoose';
 import { z } from 'zod';
 import { AeroFighterProfile } from '../models/aerofighterProfile.model.js';
+import { Friendship, pairKey } from '../models/friendship.model.js';
 import { User, ownProfile } from '../models/user.model.js';
 import { HttpError } from '../utils/httpError.js';
 import { signToken } from '../utils/token.js';
@@ -135,4 +137,103 @@ export async function getLeaderboard(_req: Request, res: Response) {
     .select('callsign level xp kills wins highScore medals unlockedPlanes')
     .lean();
   res.json({ pilots: top });
+}
+
+/**
+ * Lists all signed-up pilots for the "Global Peoples" tab with friendship status.
+ * Never selects or exposes phone numbers, emails, or credentials.
+ */
+export async function listGlobalPeoples(req: Request, res: Response) {
+  const userId = (req as Request & { userId: string }).userId;
+  const profiles = await AeroFighterProfile.find({ userId: { $ne: new Types.ObjectId(userId) } })
+    .sort({ updatedAt: -1, xp: -1 })
+    .limit(60)
+    .select('userId callsign level xp kills wins medals')
+    .lean();
+
+  const rels = await Friendship.find({
+    $or: [{ requester: userId }, { recipient: userId }],
+  }).lean();
+
+  const relByOther = new Map<string, { relation: 'friend' | 'pending_out' | 'pending_in'; requestId: string }>();
+  for (const r of rels) {
+    const reqId = r.requester.toString();
+    const recId = r.recipient.toString();
+    const otherId = reqId === userId ? recId : reqId;
+    if (r.status === 'accepted') {
+      relByOther.set(otherId, { relation: 'friend', requestId: r._id.toString() });
+    } else if (reqId === userId) {
+      relByOther.set(otherId, { relation: 'pending_out', requestId: r._id.toString() });
+    } else {
+      relByOther.set(otherId, { relation: 'pending_in', requestId: r._id.toString() });
+    }
+  }
+
+  const peoples = profiles.map((p) => {
+    const uid = p.userId.toString();
+    const rel = relByOther.get(uid);
+    return {
+      userId: uid,
+      callsign: p.callsign,
+      level: p.level,
+      xp: p.xp,
+      kills: p.kills,
+      wins: p.wins,
+      medals: p.medals ?? [],
+      relation: rel?.relation ?? 'none',
+      requestId: rel?.requestId ?? null,
+    };
+  });
+
+  res.json({ peoples });
+}
+
+const friendReqBody = z.object({
+  targetUserId: z.string().min(12).max(64),
+});
+
+export async function addFriend(req: Request, res: Response) {
+  const userId = (req as Request & { userId: string }).userId;
+  const parsed = friendReqBody.safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, 'Invalid targetUserId.');
+  const targetId = parsed.data.targetUserId;
+  if (targetId === userId) throw new HttpError(400, 'Cannot add yourself.');
+
+  const targetExists = await User.exists({ _id: targetId });
+  if (!targetExists) throw new HttpError(404, 'Pilot not found.');
+
+  const pair = pairKey(userId, targetId);
+  const existing = await Friendship.findOne({ pair });
+  if (existing) {
+    if (existing.status === 'pending' && existing.recipient.toString() === userId) {
+      existing.status = 'accepted';
+      await existing.save();
+      return res.json({ relation: 'friend', requestId: existing._id.toString() });
+    }
+    const relation = existing.status === 'accepted' ? 'friend' : existing.requester.toString() === userId ? 'pending_out' : 'pending_in';
+    return res.json({ relation, requestId: existing._id.toString() });
+  }
+
+  const created = await Friendship.create({ pair, requester: userId, recipient: targetId, status: 'pending' });
+  res.status(201).json({ relation: 'pending_out', requestId: created._id.toString() });
+}
+
+export async function acceptFriend(req: Request, res: Response) {
+  const userId = (req as Request & { userId: string }).userId;
+  const parsed = z.object({ requestId: z.string().min(12).max(64) }).safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, 'Invalid requestId.');
+
+  const doc = await Friendship.findById(parsed.data.requestId);
+  if (!doc || doc.recipient.toString() !== userId) throw new HttpError(404, 'Friend request not found.');
+  doc.status = 'accepted';
+  await doc.save();
+  res.json({ relation: 'friend', requestId: doc._id.toString() });
+}
+
+export async function removeFriend(req: Request, res: Response) {
+  const userId = (req as Request & { userId: string }).userId;
+  const targetId = String(req.params.targetUserId ?? '');
+  if (!targetId) throw new HttpError(400, 'Missing targetUserId.');
+  await Friendship.deleteOne({ pair: pairKey(userId, targetId) });
+  res.json({ relation: 'none' });
 }

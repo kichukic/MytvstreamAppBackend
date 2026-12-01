@@ -9,3 +9,7 @@ aerofighterRoutes.post('/aerofighter/auth', signInLimit, aero.phoneAuth);
 aerofighterRoutes.get('/aerofighter/profile', requireAuth, aero.getProfile);
 aerofighterRoutes.post('/aerofighter/progress', requireAuth, aero.recordProgress);
 aerofighterRoutes.get('/aerofighter/leaderboard', aero.getLeaderboard);
+aerofighterRoutes.get('/aerofighter/peoples', requireAuth, aero.listGlobalPeoples);
+aerofighterRoutes.post('/aerofighter/friends/add', requireAuth, aero.addFriend);
+aerofighterRoutes.post('/aerofighter/friends/accept', requireAuth, aero.acceptFriend);
+aerofighterRoutes.delete('/aerofighter/friends/:targetUserId', requireAuth, aero.removeFriend);

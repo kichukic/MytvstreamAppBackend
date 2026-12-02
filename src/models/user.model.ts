@@ -66,7 +66,7 @@ export function ownProfile(user: UserDoc) {
     emailVerified: !!user.emailVerified,
     phone: user.phone ?? undefined,
     hasPassword: !!user.passwordHash,
-    isAdmin: !!(user.isAdmin || (user as any).isadmin),
+    isAdmin: !!(user.isAdmin || (user as any).isadmin || (user as any).admin),
     avatar: avatarPath(user),
     screenTimeSeconds: user.screenTimeSeconds ?? 0,
     lastActiveAt: user.lastActiveAt,

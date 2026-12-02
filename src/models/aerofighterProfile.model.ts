@@ -14,6 +14,11 @@ const aerofighterProfileSchema = new Schema(
     medals: { type: [String], default: [] },
     unlockedPlanes: { type: [String], default: ['fighter'] },
     coins: { type: Number, default: 0, min: 0 },
+    deviceName: { type: String, trim: true, maxlength: 80, default: '' },
+    platform: { type: String, trim: true, maxlength: 20, default: '' },
+    playTimeSeconds: { type: Number, default: 0, min: 0 },
+    dailyPlayTime: { type: Map, of: Number, default: {} },
+    lastPlayedAt: { type: Date },
   },
   { timestamps: true },
 );

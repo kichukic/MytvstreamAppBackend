@@ -14,3 +14,5 @@ aerofighterRoutes.get('/aerofighter/peoples', requireAuth, aero.listGlobalPeople
 aerofighterRoutes.post('/aerofighter/friends/add', requireAuth, aero.addFriend);
 aerofighterRoutes.post('/aerofighter/friends/accept', requireAuth, aero.acceptFriend);
 aerofighterRoutes.delete('/aerofighter/friends/:targetUserId', requireAuth, aero.removeFriend);
+aerofighterRoutes.post('/aerofighter/analytics/heartbeat', requireAuth, aero.recordPlaytimeHeartbeat);
+aerofighterRoutes.get('/aerofighter/admin/analytics', requireAuth, aero.getAeroAdminAnalytics);

@@ -300,3 +300,105 @@ export async function removeFriend(req: Request, res: Response) {
   await Friendship.deleteOne({ pair: pairKey(userId, targetId) });
   res.json({ relation: 'none' });
 }
+
+const heartbeatBody = z.object({
+  seconds: z.number().int().min(0).max(300).default(0),
+  deviceName: z.string().trim().max(80).optional(),
+  platform: z.string().trim().max(20).optional(),
+  dateKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
+/** Records AeroFighter device name and incremental gameplay time (total + per-day). */
+export async function recordPlaytimeHeartbeat(req: Request, res: Response) {
+  const userId = (req as Request & { userId: string }).userId;
+  const parsed = heartbeatBody.safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, 'Invalid analytics payload.');
+
+  const { seconds, deviceName, platform, dateKey } = parsed.data;
+  const day = dateKey || new Date().toISOString().slice(0, 10);
+
+  const user = await User.findById(userId);
+  if (!user) throw new HttpError(404, 'Account not found.');
+
+  let profile = await AeroFighterProfile.findOne({ userId: user._id });
+  if (!profile) {
+    profile = await AeroFighterProfile.create({
+      userId: user._id,
+      callsign: user.name || 'Pilot',
+    });
+  }
+
+  if (deviceName) profile.deviceName = deviceName;
+  if (platform) profile.platform = platform;
+  if (seconds > 0) {
+    profile.playTimeSeconds = (profile.playTimeSeconds ?? 0) + seconds;
+    const prevDay = profile.dailyPlayTime?.get(day) ?? 0;
+    profile.dailyPlayTime.set(day, prevDay + seconds);
+    await User.findByIdAndUpdate(userId, {
+      $inc: { screenTimeSeconds: seconds },
+      $set: { lastActiveAt: new Date() },
+    });
+  }
+  profile.lastPlayedAt = new Date();
+  await profile.save();
+
+  res.json({
+    ok: true,
+    playTimeSeconds: profile.playTimeSeconds,
+    todayPlayTimeSeconds: profile.dailyPlayTime?.get(day) ?? 0,
+  });
+}
+
+/** Admin-only analytical report of all AeroFighter pilots, their devices, and total/per-day playtime. */
+export async function getAeroAdminAnalytics(req: Request, res: Response) {
+  const userId = (req as Request & { userId: string }).userId;
+  const me = await User.findById(userId).lean();
+  if (!me || (!me.isAdmin && !(me as { isadmin?: boolean; admin?: boolean }).isadmin && !(me as { admin?: boolean }).admin)) {
+    throw new HttpError(403, 'Forbidden: Admin access required');
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const profiles = await AeroFighterProfile.find({})
+    .sort({ playTimeSeconds: -1, xp: -1 })
+    .lean();
+
+  const users = profiles.map((p) => {
+    const dailyObj = (p.dailyPlayTime ?? {}) as Record<string, number>;
+    const dailyBreakdown = Object.entries(dailyObj)
+      .filter(([, secs]) => typeof secs === 'number' && secs > 0)
+      .sort(([a], [b]) => b.localeCompare(a))
+      .slice(0, 14)
+      .map(([date, seconds]) => ({ date, seconds }));
+    const todayPlayTimeSeconds = typeof dailyObj[today] === 'number' ? dailyObj[today] : 0;
+
+    return {
+      userId: p.userId.toString(),
+      callsign: p.callsign || 'Pilot',
+      level: p.level ?? 1,
+      xp: p.xp ?? 0,
+      kills: p.kills ?? 0,
+      wins: p.wins ?? 0,
+      matches: p.matches ?? 0,
+      coins: p.coins ?? 0,
+      deviceName: p.deviceName || 'Unknown Device',
+      platform: p.platform || 'unknown',
+      totalPlayTimeSeconds: p.playTimeSeconds ?? 0,
+      todayPlayTimeSeconds,
+      dailyBreakdown,
+      lastPlayedAt: p.lastPlayedAt ?? p.updatedAt ?? p.createdAt,
+    };
+  });
+
+  const totalPlayTimeSeconds = users.reduce((s, u) => s + u.totalPlayTimeSeconds, 0);
+  const todayPlayTimeSeconds = users.reduce((s, u) => s + u.todayPlayTimeSeconds, 0);
+  const activeTodayCount = users.filter((u) => u.todayPlayTimeSeconds > 0).length;
+
+  res.json({
+    today,
+    totalPilots: users.length,
+    activeTodayCount,
+    totalPlayTimeSeconds,
+    todayPlayTimeSeconds,
+    users,
+  });
+}

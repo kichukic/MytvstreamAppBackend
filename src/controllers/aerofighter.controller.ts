@@ -51,6 +51,8 @@ const progressBody = z.object({
   score: z.number().int().min(0).max(1000000).default(0),
   medals: z.array(z.string().trim().min(1).max(32)).max(20).default([]),
   callsign: z.string().trim().min(1).max(24).optional(),
+  deviceName: z.string().trim().max(80).optional(),
+  platform: z.string().trim().max(20).optional(),
 });
 
 const buyPlaneBody = z.object({
@@ -130,6 +132,8 @@ export async function recordProgress(req: Request, res: Response) {
 
   const d = parsed.data;
   if (d.callsign) profile.callsign = d.callsign;
+  if (d.deviceName) profile.deviceName = d.deviceName;
+  if (d.platform) profile.platform = d.platform;
   profile.xp += d.xpEarned;
   profile.coins += d.coinsEarned;
   profile.level = levelForXp(profile.xp);
